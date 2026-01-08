@@ -33,6 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }
 */
 
+// pages/api/pastes/index.ts
 import type { NextApiRequest, NextApiResponse } from "next";
 import { redis } from "@/lib/redis";
 import { randomUUID } from "crypto";
@@ -52,7 +53,7 @@ export default async function handler(
     return res.status(400).json({ error: "Invalid content" });
   }
 
-  // Validate ttl_seconds
+  // Validate TTL
   if (
     ttl_seconds !== undefined &&
     (!Number.isInteger(ttl_seconds) || ttl_seconds < 1)
@@ -71,14 +72,17 @@ export default async function handler(
   const id = randomUUID();
   const now = Date.now();
 
-  // Store paste as Redis HASH
+  // Store paste in Redis (only include optional fields if provided)
   await redis.hset(`paste:${id}`, {
     content,
     created_at: now,
-    expires_at: ttl_seconds ? now + ttl_seconds * 1000 : "",
-    remaining_views: max_views ? String(max_views) : "",
+    ...(ttl_seconds ? { expires_at: now + ttl_seconds * 1000 } : {}),
+    ...(max_views ? { remaining_views: max_views } : {}),
+    views: 0,
   });
 
-  // ✅ Return ONLY the id (no BASE_URL)
-  return res.status(201).json({ id });
+  res.status(201).json({
+    id,
+    url: `${process.env.BASE_URL || "http://localhost:3000"}/p/${id}`,
+  });
 }
