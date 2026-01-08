@@ -33,52 +33,62 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   });
 }
 */
+// cspell:ignore hgetall hincrby
+
+// cspell:ignore hgetall hincrby
 import type { NextApiRequest, NextApiResponse } from "next";
 import { redis } from "@/lib/redis";
 
-interface Paste {
-  content: string;
-  expires_at?: string;
-  remaining_views?: string;
-}
-
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+export default async function handler(
+  req: NextApiRequest,
+  res: NextApiResponse
+) {
   const { id } = req.query;
-  if (!id || Array.isArray(id)) return res.status(400).json({ error: "Invalid ID" });
+
+  if (typeof id !== "string") {
+    return res.status(404).json({ error: "Not found" });
+  }
 
   const key = `paste:${id}`;
-  const pasteRaw = await redis.hgetall(key); // type: Record<string, string | null>
+  const paste = await redis.hgetall<Record<string, string>>(key);
 
-  if (!pasteRaw || !pasteRaw.content) return res.status(404).json({ error: "Not found" });
+  if (!paste || !paste.content) {
+    return res.status(404).json({ error: "Not found" });
+  }
 
-  // Cast safely after checking
-const paste: Paste = {
-  content: pasteRaw.content as string,
-  expires_at: pasteRaw.expires_at as string | undefined,
-  remaining_views: pasteRaw.remaining_views as string | undefined,
-};
-
+  // Deterministic time support
   const testMode = process.env.TEST_MODE === "1";
   const now =
     testMode && req.headers["x-test-now-ms"]
       ? Number(req.headers["x-test-now-ms"])
       : Date.now();
 
-  // Check expiry
-  if (paste.expires_at && now > Number(paste.expires_at))
+  // TTL check
+  if (paste.expires_at && now > Number(paste.expires_at)) {
     return res.status(404).json({ error: "Expired" });
-
-  // Handle remaining views
-  let remainingViews: number | null = null;
-  if (paste.remaining_views !== undefined) {
-    remainingViews = Number(paste.remaining_views);
-    if (remainingViews <= 0) return res.status(404).json({ error: "Views exceeded" });
-    remainingViews = await redis.hincrby(key, "remaining_views", -1);
   }
 
-  res.status(200).json({
+  // View limit check
+  if (paste.max_views) {
+    const usedViews = Number(paste.views || "0");
+    const maxViews = Number(paste.max_views);
+
+    if (usedViews >= maxViews) {
+      return res.status(404).json({ error: "Views exceeded" });
+    }
+
+    await redis.hincrby(key, "views", 1);
+  }
+
+  return res.status(200).json({
     content: paste.content,
-    remaining_views: remainingViews,
-    expires_at: paste.expires_at ? new Date(Number(paste.expires_at)).toISOString() : null,
+    remaining_views: paste.max_views
+      ? Number(paste.max_views) - Number(paste.views || "0") - 1
+      : null,
+    expires_at: paste.expires_at
+      ? new Date(Number(paste.expires_at)).toISOString()
+      : null,
   });
 }
+
+

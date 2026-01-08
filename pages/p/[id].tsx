@@ -50,6 +50,7 @@ export async function getServerSideProps({ params }) {
 }
 */
 
+// cspell:ignore hgetall hincrby
 import { GetServerSideProps } from "next";
 import { redis } from "@/lib/redis";
 
@@ -57,41 +58,56 @@ type Paste = {
   content: string;
 };
 
-type PageProps = {
-  paste: Paste | null;
-};
-
-export default function PastePage({ paste }: PageProps) {
-  if (!paste) return <div>Paste not found</div>;
+export default function PastePage({ paste }: { paste: Paste | null }) {
+  if (!paste) {
+    return <h1>404 – Paste not found</h1>;
+  }
 
   return (
-    <div>
+    <main style={{ padding: "2rem", fontFamily: "monospace" }}>
       <h1>Your Paste</h1>
       <pre>{paste.content}</pre>
-    </div>
+    </main>
   );
 }
 
-export const getServerSideProps: GetServerSideProps<PageProps> = async ({ params }) => {
-  // ✅ Safely extract id
-  const id = Array.isArray(params?.id) ? params.id[0] : params?.id;
-  if (!id) return { notFound: true };
+export const getServerSideProps: GetServerSideProps = async ({ params }) => {
+  const id = params?.id;
 
-  // ✅ Fetch Redis hash
-  const pasteRaw = await redis.hgetall(`paste:${id}`);
-
-  // Redis may return empty object
-  if (!pasteRaw || typeof pasteRaw.content !== "string") {
+  if (typeof id !== "string") {
     return { notFound: true };
   }
 
-  // ✅ Only return what the page needs
-  const paste: Paste = {
-    content: pasteRaw.content,
-  };
+  const key = `paste:${id}`;
+  const paste = await redis.hgetall<Record<string, string>>(key);
+
+  if (!paste || !paste.content) {
+    return { notFound: true };
+  }
+
+  const now = Date.now();
+
+  if (paste.expires_at && now > Number(paste.expires_at)) {
+    return { notFound: true };
+  }
+
+  if (paste.max_views) {
+    const usedViews = Number(paste.views || "0");
+    const maxViews = Number(paste.max_views);
+
+    if (usedViews >= maxViews) {
+      return { notFound: true };
+    }
+
+    await redis.hincrby(key, "views", 1);
+  }
 
   return {
-    props: { paste },
+    props: {
+      paste: {
+        content: paste.content,
+      },
+    },
   };
 };
 
