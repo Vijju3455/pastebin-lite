@@ -50,49 +50,36 @@ export default async function handler(
 
   const { content, ttl_seconds, max_views } = req.body;
 
-  // Validate content
-  if (typeof content !== "string" || content.trim() === "") {
+  if (!content || typeof content !== "string") {
     return res.status(400).json({ error: "Invalid content" });
   }
 
-  // Validate ttl_seconds
-  if (
-    ttl_seconds !== undefined &&
-    (!Number.isInteger(ttl_seconds) || ttl_seconds < 1)
-  ) {
+  if (ttl_seconds && ttl_seconds < 1) {
     return res.status(400).json({ error: "Invalid ttl_seconds" });
   }
 
-  // Validate max_views
-  if (
-    max_views !== undefined &&
-    (!Number.isInteger(max_views) || max_views < 1)
-  ) {
+  if (max_views && max_views < 1) {
     return res.status(400).json({ error: "Invalid max_views" });
   }
 
   const id = randomUUID();
-  const now = Date.now();
+  const key = `paste:${id}`;
+  const createdAt = Date.now();
 
-  // Build Redis hash (NO nulls)
-  const data: Record<string, string> = {
+  await redis.hset(key, {
     content,
-    created_at: String(now),
-    views: "0",
-  };
+    created_at: createdAt,
+    views: 0,
+    ttl_seconds: ttl_seconds ?? null,
+    max_views: max_views ?? null,
+  });
 
-  if (ttl_seconds !== undefined) {
-    data.expires_at = String(now + ttl_seconds * 1000);
+  if (ttl_seconds) {
+    await redis.expire(key, ttl_seconds);
   }
 
-  if (max_views !== undefined) {
-    data.max_views = String(max_views);
-  }
-
-  await redis.hset(`paste:${id}`, data);
-
-  return res.status(201).json({
+  res.status(201).json({
     id,
-    url: `/p/${id}`,
+    url: `${process.env.NEXT_PUBLIC_BASE_URL}/p/${id}`,
   });
 }

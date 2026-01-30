@@ -23,57 +23,42 @@ export default function Home() {
   );
 }
 */
-import { useRouter } from "next/router";
 import { useState } from "react";
 
 export default function Home() {
-  const router = useRouter();
   const [content, setContent] = useState("");
-  const [pasteUrl, setPasteUrl] = useState<string | null>(null);
+  const [ttl, setTtl] = useState("");
+  const [views, setViews] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
+  async function createPaste() {
     const res = await fetch("/api/pastes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({
+        content,
+        ttl_seconds: ttl ? Number(ttl) : undefined,
+        max_views: views ? Number(views) : undefined,
+      }),
     });
 
     const data = await res.json();
-
-    // ✅ Build URL (NO base URL)
-    const url = `/p/${data.id}`;
-
-    // ✅ Show URL on page
-    setPasteUrl(url);
-  };
+    if (data.url) window.location.href = data.url;
+  }
 
   return (
-    <div>
-      <h1>Create Paste</h1>
-
-      <form onSubmit={handleSubmit}>
-        <textarea
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          rows={10}
-          cols={50}
-        />
-        <br />
-        <button type="submit">Create Paste</button>
-      </form>
-
-      {/* ✅ PRINT & CLICK URL */}
-      {pasteUrl && (
-        <div style={{ marginTop: "20px" }}>
-          <p>Paste URL:</p>
-          <a href={pasteUrl} target="_blank" rel="noopener noreferrer">
-            {pasteUrl}
-          </a>
-        </div>
-      )}
+    <div style={{ padding: 20 }}>
+      <textarea
+        rows={6}
+        value={content}
+        onChange={(e) => setContent(e.target.value)}
+        placeholder="Enter text"
+      />
+      <br />
+      <input placeholder="TTL (seconds)" onChange={(e) => setTtl(e.target.value)} />
+      <br />
+      <input placeholder="Max views" onChange={(e) => setViews(e.target.value)} />
+      <br />
+      <button onClick={createPaste}>Create Paste</button>
     </div>
   );
 }
-
